@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>美食老虎机 - 简洁复原版</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="card-decoration"></div>
+
+    <div class="orange-trigger" id="orangeTrigger">
+        <div class="vine"></div>
+        <div class="small-orange">
+            <i class="fa-solid fa-filter"></i> 
+        </div>
+        <div class="filter-label">筛选</div>
+    </div>
+
+    <div class="filter-panel" id="filterPanel">
+        <div class="filter-group">
+            <label>🔥 热量上限: <span id="calVal">800</span> kcal</label>
+            <input type="range" id="calSlider" min="100" max="1500" value="800" style="width:100%">
+        </div>
+        <div class="filter-group">
+            <label>🚫 不想吃的 (点击排除):</label>
+            <div id="excludePool" class="tags-pool"></div>
+        </div>
+        <div class="filter-group">
+            <label>⭐ 想要优先的 (点击锁定):</label>
+            <div id="includePool" class="tags-pool"></div>
+        </div>
+        <button class="confirm-btn" id="confirmBtn">确定并收起</button>
+    </div>
+
+    <div class="container">
+        <h1>今天吃什么？</h1>
+        
+        <div class="slot-machine">
+            <div class="reel-wrapper">
+                <div id="reel-type" class="slot-reel">类别</div>
+            </div>
+            <div class="reel-wrapper">
+                <div id="reel-cuisine" class="slot-reel">菜系</div>
+            </div>
+            <div class="reel-wrapper">
+                <div id="reel-flavor" class="slot-reel">标签</div>
+            </div>
+        </div>
+
+        <div class="controls">
+            <button id="spinButton">开始摇奖</button>
+            <a href="food-to-show.html" style="text-decoration: none;">
+                <button type="button" style="background-color: #95a5a6;">管理美食库</button>
+            </a>
+        </div>
+
+
+        <div id="result-section" class="result-card hidden">
+            
+        <div class="final-decide-text">
+    就你啦！
+</div>
+            <img id="result-image" src="" alt="美食图片">
+            <div class="card-content">
+                <h2 id="result-name">菜名显示</h2>
+                <p id="result-description">这里是美食介绍...</p>
+                
+                <div class="result-buttons">
+                    <button id="viewRecipeButton">查看制作步骤</button>
+                    <button id="retryButton">换一个</button>
+                </div>
+
+                <div id="recipe-detail-container" class="recipe-box hidden">
+                    </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>

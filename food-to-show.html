@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>美食库管理 - 交互增强版</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        body { font-family: 'PingFang SC', sans-serif; background: #f8f9fa; color: #333; margin: 0; padding-bottom: 100px; }
+        .container { max-width: 1100px; margin: 0 auto; padding: 40px 20px; }
+        
+        /* 顶部标题与搜索 */
+        header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px; }
+        .search-box { position: relative; width: 300px; }
+        .search-box input { width: 100%; padding: 10px 15px; border-radius: 20px; border: 1px solid #ddd; outline: none; }
+
+        /* 表格样式 */
+        .food-list { width: 100%; background: white; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.05); border-collapse: collapse; }
+        .food-list th { background: #e67e22; color: white; padding: 15px; text-align: left; }
+        .food-list td { padding: 15px; border-bottom: 1px solid #f0f0f0; transition: background 0.2s; }
+        .food-row:hover { background-color: #fffaf5; }
+
+        /* 编辑状态的输入框样式 */
+        .edit-input { width: 90%; padding: 5px; border: 1px solid #e67e22; border-radius: 4px; }
+
+        /* 操作按钮样式 */
+        .action-btns { opacity: 0; transition: opacity 0.2s; white-space: nowrap; }
+        .food-row:hover .action-btns { opacity: 1; }
+        .btn-edit, .btn-confirm { color: #e67e22; cursor: pointer; font-weight: bold; margin-right: 15px; }
+        .btn-delete { color: #ff4757; cursor: pointer; font-size: 1.1em; }
+
+        /* 悬浮添加按钮 */
+        .float-add-btn {
+            position: fixed; right: 40px; bottom: 40px;
+            width: 60px; height: 60px; background: #e67e22; color: white;
+            border-radius: 50%; display: flex; align-items: center; justify-content: center;
+            font-size: 30px; cursor: pointer; box-shadow: 0 4px 15px rgba(230,126,34,0.4);
+            transition: transform 0.3s; z-index: 100;
+        }
+        .float-add-btn:hover { transform: scale(1.1) rotate(90deg); }
+
+        /* 添加页弹窗层 */
+        .modal { 
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; 
+            background: rgba(0,0,0,0.5); z-index: 1000; justify-content: center; align-items: center; 
+        }
+        .modal-content { background: white; padding: 30px; border-radius: 15px; width: 600px; max-height: 80vh; overflow-y: auto; }
+        .modal-content input, .modal-content textarea { width: 100%; margin-bottom: 15px; padding: 10px; border: 1px solid #ddd; border-radius: 6px; box-sizing: border-box; }
+        .modal-btns { display: flex; gap: 10px; }
+        .btn-save { background: #e67e22; color: white; border: none; flex: 1; padding: 12px; border-radius: 6px; cursor: pointer; }
+        .btn-cancel { background: #eee; border: none; flex: 1; padding: 12px; border-radius: 6px; cursor: pointer; }
+
+        .tag-pill { background: #f1f2f6; color: #666; padding: 2px 8px; border-radius: 10px; font-size: 12px; margin-right: 5px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h1>🍔 我的美食库</h1>
+        <div class="search-box">
+            <input type="text" id="searchInput" placeholder="搜索菜名、标签或类别..." oninput="handleSearch()">
+        </div>
+        <a href="index.html" style="color:#e67e22; text-decoration: none; font-weight: bold;">← 返回抽奖</a>
+    </header>
+
+    <table class="food-list">
+        <thead>
+            <tr>
+                <th width="20%">菜名</th>
+                <th width="15%">类别/菜系</th>
+                <th width="30%">营养 (热/蛋/脂/碳)</th>
+                <th width="20%">标签</th>
+                <th width="15%">操作</th>
+            </tr>
+        </thead>
+        <tbody id="tableBody"></tbody>
+    </table>
+</div>
+
+<div class="float-add-btn" onclick="toggleModal(true)">+</div>
+
+<div id="addModal" class="modal">
+    <div class="modal-content">
+        <h2>添加新美食</h2>
+        <input type="text" id="newName" placeholder="菜名">
+        <div style="display:flex; gap:10px">
+            <input type="text" id="newType" placeholder="类别">
+            <input type="text" id="newCuisine" placeholder="菜系">
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr 1fr 1fr; gap:10px">
+            <input type="number" id="newCal" placeholder="热量">
+            <input type="number" id="newPro" placeholder="蛋白质">
+            <input type="number" id="newFat" placeholder="脂肪">
+            <input type="number" id="newCarb" placeholder="碳水">
+        </div>
+        <input type="text" id="newTags" placeholder="标签 (用空格隔开)">
+        <input type="text" id="newImage" placeholder="图片URL链接">
+        <textarea id="newRecipe" placeholder="详细做法 (用分号分隔步骤)"></textarea>
+        <div class="modal-btns">
+            <button class="btn-save" onclick="saveNewFood()">保存</button>
+            <button class="btn-cancel" onclick="toggleModal(false)">取消</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    let foods = [];
+    const STORAGE_KEY = 'myFoodDatabase';
+
+    // 黄金数据包 (只声明一次)
+    const BIG_DATA = [
+        { name: "宫保鸡丁", type: "炒菜", cuisine: "中餐", calories: 290, protein: 22, fat: 18, carbs: 12, tags: ["肉类", "咸甜", "高蛋白"], recipe: "1.鸡胸肉切丁腌制；2.炒锅下干辣椒花椒爆香；3.下鸡肉炒熟；4.加入花生米和宫保汁翻炒收汁。", image: "https://images.unsplash.com/photo-1525755662778-989d0524087e?w=500" },
+        { name: "麻婆豆腐", type: "炒菜", cuisine: "中餐", calories: 305, protein: 15, fat: 22, carbs: 10, tags: ["麻辣", "经典", "素食可"], recipe: "1.豆腐切方块焯水；2.炒肉末加入郫县豆瓣酱炒出红油；3.下豆腐小火炖煮入味；4.勾芡撒花椒粉和蒜苗。", image: "https://images.unsplash.com/photo-1626203120612-2d10e5b7b9b7?w=500" },
+        { name: "回锅肉", type: "炒菜", cuisine: "中餐", calories: 480, protein: 18, fat: 42, carbs: 5, tags: ["肉类", "咸鲜", "米饭杀手"], recipe: "1.五花肉煮熟切片；2.锅内煸炒肉片出油成灯盏窝；3.下豆瓣酱、豆豉、甜面酱炒香；4.下蒜苗大火翻炒断生。", image: "https://images.unsplash.com/photo-1563379926898-05f4575a45d8?w=500" },
+        { name: "鱼香肉丝", type: "炒菜", cuisine: "中餐", calories: 340, protein: 20, fat: 24, carbs: 15, tags: ["咸甜", "肉类", "快手菜"], recipe: "1.里脊切丝腌制；2.准备木耳、胡萝卜、青椒丝；3.调鱼香汁（糖醋盐生抽淀粉）；4.大火滑散肉丝后加入配菜和汁翻炒。", image: "https://images.unsplash.com/photo-1585032226651-759b368d7246?w=500" },
+        { name: "糖醋里脊", type: "炒菜", cuisine: "中餐", calories: 420, protein: 18, fat: 20, carbs: 45, tags: ["肉类", "酸甜", "经典"], recipe: "1.肉条裹糊炸至金黄捞出；2.锅留底油下番茄酱、糖、醋调成浓稠汁；3.倒入肉条快速挂浆均匀。", image: "https://tse1.mm.bing.net/th/id/OIP.8KJV8Kadoubcp335VeNEXwHaE8?rs=1&pid=ImgDetMain&o=7&rm=3" },
+        { name: "香煎牛排", type: "炒菜", cuisine: "西餐", calories: 450, protein: 35, fat: 32, carbs: 2, tags: ["肉类", "高蛋白", "西餐"], recipe: "1.牛排回温吸干水，撒盐黑胡椒；2.大火热锅下橄榄油煎制；3.放入黄油大蒜迷迭香淋在牛排上；4.醒肉5分钟。", image: "https://images.unsplash.com/photo-1546241072-48010ad28c2c?w=500" },
+        { name: "番茄意面", type: "主食", cuisine: "西餐", calories: 380, protein: 12, fat: 8, carbs: 65, tags: ["主食", "酸甜", "低脂可"], recipe: "1.水开加盐煮意面；2.炒香蒜末洋葱末下番茄碎熬浓；3.面酱拌匀撒罗勒叶。", image: "https://images.unsplash.com/photo-1551183053-bf91a1d81141?w=500" },
+        { name: "经典凯撒沙拉", type: "凉菜", cuisine: "西餐", calories: 220, protein: 8, fat: 15, carbs: 10, tags: ["蔬菜", "减脂", "轻食"], recipe: "1.生菜切块；2.加入面包丁、培根碎、帕玛森芝士；3.淋上凯撒沙拉酱拌匀。", image: "https://images.unsplash.com/photo-1550304943-4f24f54ddde9?w=500" },
+        { name: "日式叉烧拉面", type: "汤品", cuisine: "日料", calories: 550, protein: 20, fat: 18, carbs: 75, tags: ["主食", "汤品", "浓郁"], recipe: "1.熬制豚骨高汤；2.煮碱水面；3.摆上叉烧肉、溏心蛋、笋干、海苔；4.淋上黑芝麻油。", image: "https://images.unsplash.com/photo-1569718212165-3a8278d5f624?w=500" },
+        { name: "韩式石锅拌饭", type: "主食", cuisine: "韩餐", calories: 490, protein: 14, fat: 12, carbs: 80, tags: ["主食", "韩式", "饱腹"], recipe: "1.石锅刷油铺米饭；2.码放豆芽、西葫芦、胡萝卜、肉末、煎蛋；3.淋韩式辣酱拌匀。", image: "https://images.unsplash.com/photo-1590301157890-4810ed352733?w=500" },
+        { name: "清蒸鲈鱼", type: "蒸菜", cuisine: "中餐", calories: 150, protein: 22, fat: 5, carbs: 2, tags: ["海鲜", "低脂", "健康"], recipe: "1.鱼身抹姜片葱段；2.大火蒸8分钟断火；3.倒掉蒸水淋生抽，热油激香葱丝。", image: "https://images.unsplash.com/photo-1534422298391-e4f8c172dddb?w=500" },
+        { name: "白灼西兰花", type: "凉菜", cuisine: "中餐", calories: 60, protein: 4, fat: 2, carbs: 8, tags: ["蔬菜", "减脂", "高纤维"], recipe: "1.西兰花切小块焯水；2.淋入生抽、蚝油和少许芝麻油即可。", image: "https://images.unsplash.com/photo-1584270354949-c26b0d5b4a0c?w=500" },
+        { name: "意式肉酱面", type: "主食", cuisine: "西餐", calories: 450, protein: 20, fat: 15, carbs: 65, tags: ["主食", "芝士"], recipe: "1.煮面；2.炒牛肉末加番茄酱熬制；3.面条与酱汁充分混合。", image: "https://images.unsplash.com/photo-1551183053-bf91a1d81141?w=500" },
+    { name: "西冷牛排", type: "煎烤", cuisine: "西餐", calories: 520, protein: 45, fat: 35, carbs: 2, tags: ["高蛋白", "西餐"], recipe: "1.牛排回温吸干水分；2.高温热锅煎两面；3.加黄油迷迭香淋浴。", image: "https://images.unsplash.com/photo-1546241072-48010ad28abb?w=500" },
+    { name: "三文鱼刺身", type: "海鲜", cuisine: "日料", calories: 180, protein: 24, fat: 10, carbs: 0, tags: ["生食", "高蛋白"], recipe: "1.选用深海三文鱼；2.切成1cm厚度；3.配上芥末与日式生抽。", image: "https://images.unsplash.com/photo-1534422298391-e4f8c172dddb?w=500" },
+    { name: "冬阴功汤", type: "汤品", cuisine: "泰餐", calories: 220, protein: 18, fat: 12, carbs: 15, tags: ["酸辣", "汤品"], recipe: "1.锅中煮香茅南姜柠檬叶；2.加入大虾草菇；3.调入冬阴功酱、鱼露、青柠汁。", image: "https://images.unsplash.com/photo-1548943487-a2e4e43b4853?w=500" },
+    { name: "玛格丽特披萨", type: "主食", cuisine: "意式", calories: 780, protein: 28, fat: 22, carbs: 115, tags: ["主食", "芝士"], recipe: "1.揉制饼皮抹番茄膏；2.铺上莫扎里拉芝士；3.高温快烤出炉撒罗勒叶。", image: "https://images.unsplash.com/photo-1574071318508-1cdbad80ad38?w=500" },
+    { name: "韩式炸鸡", type: "炸物", cuisine: "韩餐", calories: 650, protein: 32, fat: 42, carbs: 35, tags: ["炸物", "甜辣"], recipe: "1.鸡块挂糊复炸；2.调韩式辣酱；3.将酱汁均匀裹在鸡块上。", image: "https://images.unsplash.com/photo-1562967914-608f134c9a2e?w=500" },
+    { name: "柳州螺蛳粉", type: "主食", cuisine: "桂菜", calories: 580, protein: 15, fat: 25, carbs: 70, tags: ["酸辣", "重口味"], recipe: "1.煮熟米粉；2.加入螺蛳原汤；3.放入酸笋、腐竹、木耳、花生。", image: "https://images.unsplash.com/photo-1610450949065-1f2848da0703?w=500" },
+    { name: "豚骨拉面", type: "主食", cuisine: "日料", calories: 620, protein: 25, fat: 32, carbs: 58, tags: ["主食", "汤品"], recipe: "1.猪骨长时间熬汤；2.煮碱水面；3.配叉烧肉、溏心蛋和海苔。", image: "https://images.unsplash.com/photo-1626804475297-409c5464ebb8?w=500" },
+    { name: "北京烤鸭", type: "煎烤", cuisine: "中餐", calories: 720, protein: 28, fat: 60, carbs: 18, tags: ["肉类", "硬菜"], recipe: "1.烤鸭炉烘烤；2.片下脆皮肉片；3.荷叶饼裹葱丝甜面酱食用。", image: "https://images.unsplash.com/photo-1581339316462-85063b40939c?w=500" },
+    { name: "提拉米苏", type: "甜点", cuisine: "西餐", calories: 420, protein: 8, fat: 30, carbs: 32, tags: ["甜品", "下午茶"], recipe: "1.手指饼干浸泡咖啡酒；2.铺上马斯卡彭芝士糊；3.表面撒满可可粉冷藏。", image: "https://images.unsplash.com/photo-1571877227200-a0d98ea607e9?w=500" },
+    { name: "惠灵顿牛排", type: "煎烤", cuisine: "西餐", calories: 980, protein: 52, fat: 68, carbs: 35, tags: ["高端", "肉类"], recipe: "1.菲力煎封；2.抹蘑菇酱包裹酥皮；3.入烤箱烤至金黄五分熟。", image: "https://images.unsplash.com/photo-1606843046080-45bf7a23c39f?w=500" },
+    { name: "泰式青咖喱鸡", type: "炖菜", cuisine: "泰餐", calories: 420, protein: 28, fat: 30, carbs: 12, tags: ["咖喱", "微辣"], recipe: "1.炒青咖喱酱；2.加椰浆炖鸡肉和茄子；3.加罗勒叶增香。", image: "https://images.unsplash.com/photo-1455619452474-d2be8b1e70cd?w=500" },
+    { name: "凯撒沙拉", type: "沙拉", cuisine: "西餐", calories: 310, protein: 15, fat: 22, carbs: 10, tags: ["低卡", "清淡"], recipe: "1.洗净罗马生菜；2.加入培根碎面包丁；3.拌入凯撒酱撒帕玛森芝士。", image: "https://images.unsplash.com/photo-1550304943-4f24f54ddde9?w=500" },
+    { name: "越南河粉", type: "主食", cuisine: "东南亚", calories: 340, protein: 20, fat: 8, carbs: 48, tags: ["主食", "低脂"], recipe: "1.熬牛骨汤底；2.烫熟河粉和生牛肉；3.加入豆芽柠檬罗勒。", image: "https://images.unsplash.com/photo-1582878826629-29b7ad1cdc43?w=500" },
+    { name: "红烧肉", type: "炖菜", cuisine: "中餐", calories: 680, protein: 18, fat: 62, carbs: 12, tags: ["肉类", "硬菜"], recipe: "1.五花肉焯水炒糖色；2.加入香料小火慢炖；3.大火收汁挂浆。", image: "https://images.unsplash.com/photo-1606787366850-de6330128bfc?w=500" },
+    { name: "墨西哥塔可", type: "主食", cuisine: "墨西哥", calories: 350, protein: 20, fat: 18, carbs: 28, tags: ["异域", "主食"], recipe: "1.制作玉米饼底；2.夹入烤肉与莎莎酱；3.挤上青柠汁装饰。", image: "https://images.unsplash.com/photo-1565299585323-38d6b0865b47?w=500" },
+    { name: "蒜蓉粉丝蒸扇贝", type: "海鲜", cuisine: "中餐", calories: 180, protein: 22, fat: 8, carbs: 12, tags: ["海鲜", "蒜香"], recipe: "1.清理扇贝；2.铺上泡软的粉丝和蒜蓉酱；3.大火蒸5-8分钟淋热油。", image: "https://images.unsplash.com/photo-1604328700070-08ef90e1e4a7?w=500" },
+    { name: "奶油蘑菇汤", type: "汤品", cuisine: "西餐", calories: 260, protein: 6, fat: 22, carbs: 14, tags: ["奶香", "汤品"], recipe: "1.黄油炒香洋葱蘑菇；2.加淡奶油熬煮；3.搅拌机打匀配面包棍。", image: "https://images.unsplash.com/photo-1547592166-23ac45744acd?w=500" },
+    { name: "地三鲜", type: "炒菜", cuisine: "东北菜", calories: 320, protein: 4, fat: 20, carbs: 32, tags: ["素食", "咸鲜"], recipe: "1.土豆茄子青椒切块；2.土豆茄子过油炸熟；3.芡汁勾芡翻炒均匀。", image: "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=500" },
+    { name: "炸猪排饭", type: "主食", cuisine: "日料", calories: 680, protein: 28, fat: 35, carbs: 60, tags: ["主食", "炸物"], recipe: "1.猪排拍松裹蛋液粉类炸酥；2.锅中煮洋葱蛋液；3.铺在米饭上即可。", image: "https://images.unsplash.com/photo-1598514982205-f36b96d1e8d4?w=500" },
+    { name: "回锅肉", type: "炒菜", cuisine: "川菜", calories: 520, protein: 18, fat: 48, carbs: 6, tags: ["肉类", "咸鲜"], recipe: "1.五花肉煮熟切片；2.下锅爆香出猪油；3.加豆瓣酱和蒜苗快炒。", image: "https://images.unsplash.com/photo-1623341214825-9f4f963727da?w=500" },
+    { name: "扬州炒饭", type: "主食", cuisine: "淮扬菜", calories: 510, protein: 15, fat: 18, carbs: 72, tags: ["主食", "全能"], recipe: "1.米饭拨散；2.加入火腿虾仁蛋碎；3.大火颠锅炒至粒粒分明。", image: "https://images.unsplash.com/photo-1512058560366-cd2427ff06b3?w=500" },
+    { name: "狮子头", type: "炖菜", cuisine: "淮扬菜", calories: 480, protein: 22, fat: 38, carbs: 10, tags: ["肉类", "软糯"], recipe: "1.肥瘦肉手剁成馅；2.团成丸子小火慢炖；3.搭配青菜心出锅。", image: "https://images.unsplash.com/photo-1544148103-0773bf10d330?w=500" },
+    { name: "菠萝咕咾肉", type: "炒菜", cuisine: "粤菜", calories: 450, protein: 18, fat: 25, carbs: 35, tags: ["酸甜", "果香"], recipe: "1.肉球炸酥；2.调糖醋汁；3.加入新鲜菠萝和肉球快速拌匀。", image: "https://images.unsplash.com/photo-1512058452372-10182777f774?w=500" },
+    { name: "腊味煲仔饭", type: "主食", cuisine: "粤菜", calories: 720, protein: 22, fat: 32, carbs: 88, tags: ["主食", "焦脆"], recipe: "1.瓦煲抹油煮饭；2.八成熟铺上腊肠；3.小火焖出锅巴淋甜豉油。", image: "https://images.unsplash.com/photo-1569058242252-62324e68ef3a?w=500" },
+    { name: "泰式芒果糯米饭", type: "甜点", cuisine: "泰餐", calories: 380, protein: 4, fat: 12, carbs: 68, tags: ["甜品", "果香"], recipe: "1.糯米加椰浆蒸熟；2.切配熟芒果；3.撒上炸绿豆淋上浓椰浆。", image: "https://images.unsplash.com/photo-1590301157890-4810ed352733?w=500" },
+    { name: "可乐鸡翅", type: "炒菜", cuisine: "中餐", calories: 410, protein: 28, fat: 25, carbs: 22, tags: ["简单", "鸡肉"], recipe: "1.鸡翅划刀煎两面黄；2.倒入可乐没过鸡翅；3.收汁至浓稠发红。", image: "https://images.unsplash.com/photo-1527477396000-e27163b481c2?w=500" },
+    { name: "番茄炒蛋", type: "炒菜", cuisine: "中餐", calories: 190, protein: 10, fat: 14, carbs: 8, tags: ["快手", "家常"], recipe: "1.炒散蛋花盛出；2.炒出番茄汁；3.混合加糖盐调味出锅。", image: "https://images.unsplash.com/photo-1551183053-bf91a1d81141?w=500" },
+    { name: "印度黄油鸡", type: "炖菜", cuisine: "印度菜", calories: 550, protein: 32, fat: 38, carbs: 15, tags: ["咖喱", "香料"], recipe: "1.鸡肉腌制烤熟；2.炒香料番茄黄油酱汁；3.炖至入味加鲜奶油。", image: "https://images.unsplash.com/photo-1603894584373-5ac82b2ae398?w=500" },
+    { name: "法式洋葱汤", type: "汤品", cuisine: "西餐", calories: 320, protein: 12, fat: 20, carbs: 25, tags: ["西餐", "芝士"], recipe: "1.黄油慢炒洋葱至焦糖化；2.加入牛肉高汤；3.铺上面包片和芝士烤至金黄。", image: "https://images.unsplash.com/photo-1583394238711-b40f4435868b?w=500" },
+    { name: "西红柿牛腩", type: "炖菜", cuisine: "中餐", calories: 480, protein: 35, fat: 28, carbs: 12, tags: ["炖菜", "暖胃"], recipe: "1.牛腩炖软；2.炒香西红柿块；3.合煮至汤汁浓厚鲜亮。", image: "https://images.unsplash.com/photo-1547592166-23ac45744acd?w=500" },
+    { name: "芝士焗薯蓉", type: "西餐", cuisine: "西餐", calories: 310, protein: 8, fat: 20, carbs: 28, tags: ["芝士", "软糯"], recipe: "1.土豆蒸熟压泥；2.加入黄油牛奶拌匀；3.铺芝士烤箱200度10分钟。", image: "https://images.unsplash.com/photo-1585109649139-366815a0d713?w=500" },
+    { name: "西班牙海鲜饭", type: "主食", cuisine: "西餐", calories: 750, protein: 38, fat: 24, carbs: 92, tags: ["海鲜", "主食"], recipe: "1.炒制藏红花基底饭；2.铺上大虾贝类鱿鱼；3.加盖焖熟至底部微焦。", image: "https://images.unsplash.com/photo-1512058560366-cd2427ff06b3?w=500" },
+    { name: "蓝莓松饼", type: "点心", cuisine: "西餐", calories: 350, protein: 8, fat: 12, carbs: 55, tags: ["甜品", "早餐"], recipe: "1.调配蛋粉液加入蓝莓；2.平底锅小火摊饼；3.淋上蜂蜜或枫糖浆。", image: "https://images.unsplash.com/photo-1528207776546-365bb710ee93?w=500" },
+    { name: "麻辣香锅", type: "炒菜", cuisine: "中餐", calories: 850, protein: 45, fat: 65, carbs: 32, tags: ["麻辣", "重口味"], recipe: "1.肉类蔬菜分别处理焯水；2.爆香香锅底料；3.大火翻炒收干水分。", image: "https://images.unsplash.com/photo-1585032226651-759b368d7246?w=500" },
+    { name: "炸鱼薯条", type: "炸物", cuisine: "英式", calories: 820, protein: 28, fat: 48, carbs: 65, tags: ["炸物", "经典"], recipe: "1.鱼肉挂啤酒糊炸金黄；2.薯条炸熟；3.配塔塔酱和柠檬汁食用。", image: "https://images.unsplash.com/photo-1524339102455-6fe62fa54b0a?w=500" },
+    { name: "宫廷补气汤", type: "汤品", cuisine: "中餐", calories: 150, protein: 12, fat: 4, carbs: 8, tags: ["健康", "滋补"], recipe: "1.乌鸡块焯水；2.加入红枣党参当归；3.隔水蒸炖2小时。", image: "https://images.unsplash.com/photo-1547592166-23ac45744acd?w=500" },
+    { name: "香干炒肉", type: "炒菜", cuisine: "湘菜", calories: 380, protein: 22, fat: 28, carbs: 5, tags: ["快手", "下饭"], recipe: "1.五花肉片煸油；2.下豆干快炒；3.加干辣椒生抽调味。", image: "https://images.unsplash.com/photo-1623341214825-9f4f963727da?w=500" },
+    { name: "红烧茄子", type: "炒菜", cuisine: "中餐", calories: 280, protein: 3, fat: 22, carbs: 25, tags: ["素食", "咸甜"], recipe: "1.茄子裹粉炸至微黄；2.调糖醋咸鲜汁；3.锅中勾芡翻匀。", image: "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=500" },
+    { name: "清蒸排骨", type: "蒸菜", cuisine: "中餐", calories: 340, protein: 22, fat: 25, carbs: 4, tags: ["肉类", "清淡"], recipe: "1.排骨洗净加豆豉调味；2.铺上芋头底；3.大火蒸25分钟即可。", image: "https://images.unsplash.com/photo-1606787366850-de6330128bfc?w=500" },
+    { name: "滑蛋虾仁", type: "炒菜", cuisine: "粤菜", calories: 250, protein: 32, fat: 12, carbs: 5, tags: ["高蛋白", "鲜美"], recipe: "1.虾仁腌制炒熟；2.蛋液加奶慢火划炒；3.蛋液凝固立即出锅。", image: "https://images.unsplash.com/photo-1551183053-bf91a1d81141?w=500" },
+    { name: "手撕包菜", type: "炒菜", cuisine: "湘菜", calories: 210, protein: 4, fat: 18, carbs: 10, tags: ["素食", "脆嫩"], recipe: "1.包菜手撕片；2.五花肉爆香下包菜；3.加干辣椒醋大火快炒。", image: "https://images.unsplash.com/photo-1540189549336-e6e99c3679fe?w=500" },
+    { name: "水煮牛肉", type: "炖菜", cuisine: "川菜", calories: 480, protein: 42, fat: 32, carbs: 10, tags: ["麻辣", "肉类"], recipe: "1.牛肉片腌制滑熟；2.锅中煮麻辣底汤放蔬菜；3.牛肉铺面淋热油。", image: "https://images.unsplash.com/photo-1623341214825-9f4f963727da?w=500" },
+    { name: "宫保豆腐", type: "炒菜", cuisine: "中餐", calories: 240, protein: 12, fat: 15, carbs: 18, tags: ["素食", "酸甜"], recipe: "1.豆腐切丁炸黄；2.调配宫保汁；3.下花生米豆腐翻炒收汁。", image: "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500" },
+    { name: "法式羊排", type: "煎烤", cuisine: "西餐", calories: 580, protein: 40, fat: 45, carbs: 2, tags: ["高端", "肉类"], recipe: "1.羊排抹香料煎香；2.入烤箱至五分熟；3.配薄荷酱或红酒汁。", image: "https://images.unsplash.com/photo-1602903521048-91bc18c6691b?w=500" },
+    { name: "培根蛋奶面", type: "主食", cuisine: "西餐", calories: 650, protein: 24, fat: 42, carbs: 62, tags: ["主食", "芝士"], recipe: "1.煮面；2.炒培根加蛋黄芝士液；3.利用余温拌匀成奶油感。", image: "https://images.unsplash.com/photo-1546549032-9571cd6b27df?w=500" },
+    { name: "柳州螺蛳粉", type: "主食", cuisine: "桂菜", calories: 580, protein: 15, fat: 22, carbs: 75, tags: ["重口味", "酸辣", "主食"], recipe: "1.米粉煮软过凉；2.加入秘制螺蛳汤底；3.依次摆放酸笋、炸腐竹、花生、酸豆角；4.淋上辣椒油。", image: "https://images.unsplash.com/photo-1610450949065-1f2848da0703?w=500" },
+    { name: "日式炸猪排", type: "炒菜", cuisine: "日料", calories: 480, protein: 25, fat: 32, carbs: 20, tags: ["肉类", "炸物", "香脆"], recipe: "1.猪里脊拍松切厚片；2.依次裹上面粉、蛋液和面包糠；3.入油锅炸至两面金黄；4.搭配包菜丝和蘸酱。", image: "https://images.unsplash.com/photo-1598514982205-f36b96d1e8d4?w=500" },
+    { name: "北京烤鸭", type: "煎烤", cuisine: "中餐", calories: 650, protein: 28, fat: 55, carbs: 15, tags: ["肉类", "硬菜", "名菜"], recipe: "1.烤制前烫皮上色；2.挂入烤炉烘烤至皮脆肉嫩；3.片下脆皮和肉片；4.用面饼卷起加葱丝甜面酱。", image: "https://images.unsplash.com/photo-1581339316462-85063b40939c?w=500" },
+    { name: "凯撒沙拉", type: "沙拉", cuisine: "西餐", calories: 310, protein: 12, fat: 22, carbs: 10, tags: ["低卡", "清淡", "西餐"], recipe: "1.罗马生菜洗净切段；2.加入培根碎、面包丁和煎鸡胸肉；3.淋上凯撒酱；4.撒上帕玛森芝士碎。", image: "https://images.unsplash.com/photo-1550304943-4f24f54ddde9?w=500" },
+    { name: "法式红酒炖牛肉", type: "炖菜", cuisine: "西餐", calories: 520, protein: 42, fat: 30, carbs: 18, tags: ["肉类", "炖菜", "高端"], recipe: "1.牛腩煎上色备用；2.炒香洋葱胡萝卜；3.加入大量红酒及百里香香料；4.小火慢炖3小时至酥烂。", image: "https://images.unsplash.com/photo-1534939561126-7213827cdc78?w=500" },
+    { name: "清蒸大闸蟹", type: "海鲜", cuisine: "中餐", calories: 120, protein: 18, fat: 4, carbs: 2, tags: ["海鲜", "原汁原味", "健康"], recipe: "1.螃蟹刷洗干净；2.腹部朝上摆放姜片；3.冷水上锅蒸15-20分钟；4.搭配姜末醋碟。", image: "https://images.unsplash.com/photo-1551000188-44445c05c6d3?w=500" },
+    { name: "泰式青咖喱鸡", type: "炖菜", cuisine: "泰餐", calories: 450, protein: 25, fat: 32, carbs: 12, tags: ["咖喱", "微辣", "异域"], recipe: "1.炒香青咖喱酱；2.倒入浓稠椰浆；3.加入鸡肉片和茄子炖煮；4.撒入罗勒叶增加香气。", image: "https://images.unsplash.com/photo-1455619452474-d2be8b1e70cd?w=500" },
+    { name: "墨西哥塔可", type: "主食", cuisine: "墨西哥", calories: 380, protein: 18, fat: 20, carbs: 32, tags: ["主食", "异域", "快手"], recipe: "1.制作或加热玉米饼；2.填入炭烤猪肉和莎莎酱；3.撒上洋葱末和香菜；4.挤上鲜青柠汁。", image: "https://images.unsplash.com/photo-1565299585323-38d6b0865b47?w=500" },
+    { name: "提拉米苏", type: "甜点", cuisine: "西餐", calories: 450, protein: 7, fat: 32, carbs: 35, tags: ["甜品", "下午茶", "西餐"], recipe: "1.手指饼干蘸满咖啡酒液；2.马斯卡彭芝士加糖和淡奶油打发；3.逐层堆叠饼干和芝士糊；4.表面撒满厚可可粉。", image: "https://images.unsplash.com/photo-1571877227200-a0d98ea607e9?w=500" },
+    { name: "广式白斩鸡", type: "凉菜", cuisine: "粤菜", calories: 280, protein: 32, fat: 16, carbs: 2, tags: ["肉类", "清淡", "原汁原味"], recipe: "1.三黄鸡三提三放浸熟；2.迅速投入冰水使皮爽脆；3.斩件装盘；4.配以姜蓉、葱丝和热花生油调成的蘸料。", image: "https://images.unsplash.com/photo-1598511757337-fe2cad935836?w=500" },
+    { name: "西红柿炖牛腩", type: "炖菜", cuisine: "中餐", calories: 460, protein: 35, fat: 28, carbs: 12, tags: ["肉类", "暖胃", "家常"], recipe: "1.牛腩切块炖至五成熟；2.热油炒软西红柿出汁；3.合煮并加入土豆块；4.焖至牛腩酥烂汤汁浓郁。", image: "https://images.unsplash.com/photo-1547592166-23ac45744acd?w=500" },
+    { name: "西班牙海鲜饭", type: "主食", cuisine: "西餐", calories: 720, protein: 35, fat: 24, carbs: 95, tags: ["主食", "海鲜", "高端"], recipe: "1.炒香藏红花与大米；2.倒入高汤小火收干；3.码放大虾、青口贝、鱿鱼；4.焖熟至底部形成焦香锅巴。", image: "https://images.unsplash.com/photo-1512058560366-cd2427ff06b3?w=500" },
+    { name: "滑蛋虾仁", type: "炒菜", cuisine: "粤菜", calories: 240, protein: 28, fat: 12, carbs: 5, tags: ["肉类", "高蛋白", "嫩滑"], recipe: "1.虾仁洗净浆制；2.蛋液中加入少许牛奶；3.热锅温油划入蛋液；4.快速加入虾仁至蛋液微凝固即可。", image: "https://images.unsplash.com/photo-1551183053-bf91a1d81141?w=500" },
+    { name: "四川麻辣火锅", type: "火锅", cuisine: "川菜", calories: 1200, protein: 45, fat: 90, carbs: 20, tags: ["麻辣", "重口味", "硬菜"], recipe: "1.牛油底料炒香加水煮开；2.准备毛肚、鸭肠、肥牛；3.配制油碟蘸料；4.涮烫食材食用。", image: "https://images.unsplash.com/photo-1552611052-33e04de081de?w=500" },
+    { name: "意大利培根蛋面", type: "主食", cuisine: "西餐", calories: 620, protein: 22, fat: 38, carbs: 55, tags: ["主食", "芝士", "西餐"], recipe: "1.煮面保留面汤；2.炒脆培根；3.蛋黄、干酪、黑胡椒调成糊；4.关火利用余温将面条与蛋液拌至乳化。", image: "https://images.unsplash.com/photo-1546549032-9571cd6b27df?w=500" },
+    { name: "红烧肉", type: "炖菜", cuisine: "中餐", calories: 680, protein: 18, fat: 62, carbs: 12, tags: ["肉类", "硬菜", "咸甜"], recipe: "1.五花肉焯水切块炒糖色；2.加入生抽、老抽、香料；3.小火焖炖1小时；4.大火收汁至红亮浓稠。", image: "https://images.unsplash.com/photo-1606787366850-de6330128bfc?w=500" },
+    { name: "印度黄油鸡", type: "炖菜", cuisine: "印度菜", calories: 540, protein: 32, fat: 38, carbs: 15, tags: ["咖喱", "香料", "异域"], recipe: "1.鸡肉块腌制烤熟；2.炒制浓稠的番茄黄油酱汁；3.加入鲜奶油和香料；4.混合鸡肉炖煮入味。", image: "https://images.unsplash.com/photo-1603894584373-5ac82b2ae398?w=500" },
+    { name: "蒜蓉粉丝蒸扇贝", type: "海鲜", cuisine: "中餐", calories: 180, protein: 15, fat: 10, carbs: 12, tags: ["海鲜", "蒜香", "名菜"], recipe: "1.扇贝去杂质洗净；2.铺上泡软的粉丝；3.盖上金银蒜蓉酱；4.蒸5分钟后淋上热油葱花。", image: "https://images.unsplash.com/photo-1604328700070-08ef90e1e4a7?w=500" },
+    { name: "上海小笼包", type: "主食", cuisine: "沪菜", calories: 250, protein: 12, fat: 15, carbs: 22, tags: ["多汁", "点心", "名菜"], recipe: "1.肉皮冻拌入肉馅；2.擀出极薄面皮；3.包入内馅捏出18道褶；4.大火蒸制5分钟即成。", image: "https://images.unsplash.com/photo-1563245394-12bc657e750a?w=500" },
+    { name: "扬州炒饭", type: "主食", cuisine: "淮扬菜", calories: 520, protein: 18, fat: 20, carbs: 75, tags: ["主食", "全能", "经典"], recipe: "1.隔夜饭拨散；2.加入虾仁、火腿丁、鸡蛋碎；3.大火快炒至粒粒分明；4.加入青豆葱花翻炒均匀。", image: "https://images.unsplash.com/photo-1512058560366-cd2427ff06b3?w=500" },
+    { name: "番茄炒蛋", type: "炒菜", cuisine: "中餐", calories: 195, protein: 10, fat: 14, carbs: 8, tags: ["快手", "素食", "家常"], recipe: "1.鸡蛋炒熟盛出；2.番茄切块炒出浓汁；3.加入鸡蛋合炒；4.撒盐加糖调味出锅。", image: "https://images.unsplash.com/photo-1551183053-bf91a1d81141?w=500" },
+    { name: "清蒸排骨", type: "蒸菜", cuisine: "中餐", calories: 340, protein: 22, fat: 25, carbs: 5, tags: ["肉类", "清淡", "健康"], recipe: "1.排骨洗净拌入豆豉、姜片；2.加入少许生粉抓匀；3.大火蒸20分钟至脱骨；4.淋少许明油即可。", image: "https://images.unsplash.com/photo-1606787366850-de6330128bfc?w=500" },
+    { name: "芒果糯米饭", type: "甜点", cuisine: "泰餐", calories: 420, protein: 5, fat: 12, carbs: 72, tags: ["甜品", "果香", "泰餐"], recipe: "1.糯米加椰浆蒸至软糯；2.新鲜芒果切片；3.淋上浓缩椰子酱汁；4.撒上少许脆绿豆仁。", image: "https://images.unsplash.com/photo-1590301157890-4810ed352733?w=500" },
+    { name: "狮子头", type: "炖菜", cuisine: "淮扬菜", calories: 480, protein: 22, fat: 38, carbs: 10, tags: ["肉类", "软糯", "名菜"], recipe: "1.肥瘦肉手剁成粗肉馅；2.团成丸子并过油定型；3.加入高汤小火慢炖2小时；4.搭配青菜心装盘。", image: "https://images.unsplash.com/photo-1544148103-0773bf10d330?w=500" },
+    { name: "德式咸猪手", type: "煎烤", cuisine: "西餐", calories: 950, protein: 65, fat: 75, carbs: 5, tags: ["肉类", "硬菜", "西餐"], recipe: "1.猪蹄加香料煮熟；2.扎孔抹盐风干表面；3.入烤箱高温烤至皮酥脆焦黄；4.配酸菜和黄芥末。", image: "https://images.unsplash.com/photo-1599487488170-d11ec9c172f0?w=500" },
+    { name: "韩式石锅拌饭", type: "主食", cuisine: "韩餐", calories: 550, protein: 18, fat: 15, carbs: 85, tags: ["主食", "营养", "辣酱"], recipe: "1.石锅抹油烧热放米饭；2.铺上炒好的各色蔬菜丝；3.加入煎蛋与韩式辣酱；4.拌匀并趁热食用。", image: "https://images.unsplash.com/photo-1590301157890-4810ed352733?w=500" },
+    { name: "黑椒牛柳", type: "炒菜", cuisine: "中餐", calories: 420, protein: 32, fat: 28, carbs: 10, tags: ["肉类", "黑胡椒", "嫩滑"], recipe: "1.牛柳腌制滑熟盛出；2.炒香洋葱青椒块；3.加入大量粗磨黑胡椒碎；4.勾芡快速翻炒入味。", image: "https://images.unsplash.com/photo-1534422298391-e4f8c172dddb?w=500" },
+    { name: "菠萝咕咾肉", type: "炒菜", cuisine: "粤菜", calories: 450, protein: 18, fat: 25, carbs: 40, tags: ["酸甜", "果香", "肉类"], recipe: "1.猪肉切块挂糊炸酥；2.调配酸甜糖醋汁；3.加入新鲜菠萝片和肉块；4.快速翻炒挂汁均匀。", image: "https://images.unsplash.com/photo-1512058452372-10182777f774?w=500" },
+    { name: "地三鲜", type: "炒菜", cuisine: "东北菜", calories: 340, protein: 5, fat: 22, carbs: 32, tags: ["素食", "咸鲜", "家常"], recipe: "1.土豆茄子青椒切滚刀块；2.土豆茄子过油炸熟；3.芡汁勾芡下锅；4.翻炒至汤汁包裹住菜肴。", image: "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=500" },
+    { name: "越南河粉", type: "主食", cuisine: "东南亚", calories: 350, protein: 22, fat: 10, carbs: 48, tags: ["主食", "清淡", "低脂"], recipe: "1.牛骨汤加香辛料熬制；2.烫熟河粉放上生牛肉片；3.冲入滚烫牛汤；4.挤柠檬汁加鱼露罗勒。", image: "https://images.unsplash.com/photo-1582878826629-29b7ad1cdc43?w=500" },
+    { name: "法式羊排", type: "煎烤", cuisine: "西餐", calories: 580, protein: 42, fat: 45, carbs: 2, tags: ["肉类", "煎烤", "高端"], recipe: "1.羊排抹蒜蓉迷迭香腌制；2.大火锁住两面肉汁；3.入烤箱烤至五分熟；4.配以红酒原汁蘸取。", image: "https://images.unsplash.com/photo-1602903521048-91bc18c6691b?w=500" },
+    { name: "奶油蘑菇汤", type: "汤品", cuisine: "西餐", calories: 280, protein: 6, fat: 24, carbs: 12, tags: ["汤品", "奶香", "经典"], recipe: "1.蘑菇碎用黄油炒香；2.加入淡奶油与鸡汤小火慢煮；3.用粉碎机打至细腻；4.撒上黑胡椒和欧芹末。", image: "https://images.unsplash.com/photo-1547592166-23ac45744acd?w=500" },
+    { name: "腊味煲仔饭", type: "主食", cuisine: "粤菜", calories: 750, protein: 22, fat: 35, carbs: 90, tags: ["主食", "焦脆", "名菜"], recipe: "1.砂锅抹油放米煮饭；2.饭干水铺上腊肠腊肉；3.淋上特制煲仔饭酱油；4.小火焖出香脆锅巴。", image: "https://images.unsplash.com/photo-1569058242252-62324e68ef3a?w=500" },
+    { name: "麻辣香锅", type: "炒菜", cuisine: "中餐", calories: 880, protein: 40, fat: 70, carbs: 28, tags: ["麻辣", "重口味", "硬菜"], recipe: "1.各种荤素食材预先炒熟；2.炒香香锅底料加干辣椒；3.倒入所有食材大火快炒；4.撒上芝麻和香菜。", image: "https://images.unsplash.com/photo-1585032226651-759b368d7246?w=500" },
+    { name: "炸鱼薯条", type: "炸物", cuisine: "英式", calories: 820, protein: 28, fat: 48, carbs: 65, tags: ["炸物", "简单", "快餐"], recipe: "1.鱼肉挂啤酒糊炸至酥脆；2.粗薯条炸熟撒盐；3.搭配塔塔酱食用；4.挤上新鲜柠檬汁解腻。", image: "https://images.unsplash.com/photo-1524339102455-6fe62fa54b0a?w=500" },
+    { name: "水煮牛肉", type: "炖菜", cuisine: "川菜", calories: 490, protein: 42, fat: 35, carbs: 8, tags: ["麻辣", "肉类", "下饭"], recipe: "1.牛肉片腌制滑熟；2.炒香麻辣底料加汤煮菜；3.铺上牛肉码辣椒粉；4.淋上滚烫热油激发香气。", image: "https://images.unsplash.com/photo-1623341214825-9f4f963727da?w=500" },
+    { name: "滑肉汤", type: "汤品", cuisine: "川菜", calories: 260, protein: 28, fat: 12, carbs: 15, tags: ["肉类", "滑嫩", "汤品"], recipe: "1.瘦肉切片裹红薯淀粉；2.开水下一片片肉片；3.加入青菜或酸菜煮熟；4.撒上葱花胡椒粉调味。", image: "https://images.unsplash.com/photo-1547592166-23ac45744acd?w=500" },
+    { name: "墨西哥玉米卷", type: "主食", cuisine: "墨西哥", calories: 340, protein: 18, fat: 15, carbs: 35, tags: ["主食", "快手", "异域"], recipe: "1.脆皮饼底填入调味肉碎；2.加入生菜碎与芝士碎；3.盖上酸奶油和牛油果酱；4.搭配墨西哥辣酱。", image: "https://images.unsplash.com/photo-1565299585323-38d6b0865b47?w=500" },
+    { name: "红烧茄子", type: "炒菜", cuisine: "中餐", calories: 290, protein: 3, fat: 24, carbs: 22, tags: ["素食", "咸甜", "家常"], recipe: "1.茄子去皮切块过油；2.炒香葱姜蒜加芡汁；3.放入茄子快速翻炒挂汁；4.出锅前淋少许醋。", image: "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=500" },
+    { name: "回锅肉", type: "炒菜", cuisine: "川菜", calories: 530, protein: 20, fat: 48, carbs: 5, tags: ["肉类", "咸鲜", "川菜"], recipe: "1.五花肉煮熟切薄片；2.下锅爆出猪油成灯盏窝；3.加入豆瓣酱、甜面酱炒香；4.下蒜苗断生即可。", image: "https://images.unsplash.com/photo-1623341214825-9f4f963727da?w=500" },
+    { name: "清蒸鱼", type: "海鲜", cuisine: "中餐", calories: 220, protein: 35, fat: 8, carbs: 2, tags: ["海鲜", "清淡", "健康"], recipe: "1.活鱼清理放葱姜丝腌制；2.水开上屉大火蒸8分钟；3.倒掉多余汁水淋上蒸鱼豉油；4.铺葱丝淋上滚烫热油。", image: "https://images.unsplash.com/photo-1580476262798-bddd9f4b7369?w=500" },
+    { name: "糖醋里脊", type: "炒菜", cuisine: "中餐", calories: 410, protein: 20, fat: 22, carbs: 35, tags: ["肉类", "酸甜", "名菜"], recipe: "1.肉条挂糊炸至金黄酥脆；2.熬制浓稠糖醋汁；3.倒入肉条均匀挂上酱汁；4.撒上少许白芝麻点缀。", image: "https://images.unsplash.com/photo-1563245394-12bc657e750a?w=500" },
+    { name: "手撕包菜", type: "炒菜", cuisine: "湘菜", calories: 220, protein: 4, fat: 18, carbs: 12, tags: ["素食", "香辣", "脆嫩"], recipe: "1.包菜手撕成大片洗净；2.五花肉片煸出油脂；3.大火快炒包菜加干辣椒；4.淋入香醋和生抽收锅。", image: "https://images.unsplash.com/photo-1540189549336-e6e99c3679fe?w=500" },
+    { name: "可乐鸡翅", type: "炒菜", cuisine: "中餐", calories: 420, protein: 28, fat: 25, carbs: 22, tags: ["肉类", "简单", "鸡肉"], recipe: "1.鸡翅两面煎至微黄；2.倒入一罐可乐及少许生抽；3.中小火焖煮15分钟；4.大火收汁至浓稠发亮。", image: "https://images.unsplash.com/photo-1527477396000-e27163b481c2?w=500" },
+    { name: "宫廷补气汤", type: "汤品", cuisine: "中餐", calories: 180, protein: 15, fat: 10, carbs: 5, tags: ["健康", "补气", "汤品"], recipe: "1.乌鸡焯水去血沫；2.加入红枣、当归、枸杞；3.瓦罐慢熬2小时以上；4.加少许盐调味。", image: "https://images.unsplash.com/photo-1547592166-23ac45744acd?w=500" },
+    { name: "印度玛莎拉茶", type: "点心", cuisine: "印度菜", calories: 150, protein: 4, fat: 6, carbs: 20, tags: ["异域", "奶味", "甜品"], recipe: "1.红茶加水煮沸；2.加入肉桂、丁香、生姜；3.倒入鲜牛奶和白糖；4.再次煮沸后滤渣饮用。", image: "https://images.unsplash.com/photo-1561336313-0bd5e0b27ec8?w=500" },
+    { name: "芝士焗龙虾", type: "海鲜", cuisine: "西餐", calories: 580, protein: 45, fat: 38, carbs: 10, tags: ["海鲜", "高端", "芝士"], recipe: "1.龙虾劈半清理干净；2.抹上黄油和大蒜碎；3.铺满厚厚的马苏里拉芝士；4.入烤箱200度烤12分钟。", image: "https://images.unsplash.com/photo-1559740061-f0ca30310232?w=500" },
+    { name: "韩式炸鸡", type: "炸物", cuisine: "韩餐", calories: 680, protein: 32, fat: 45, carbs: 38, tags: ["炸物", "甜辣", "韩餐"], recipe: "1.鸡块复炸两次保持极脆；2.炒热韩式甜辣酱；3.将酱汁均匀裹在鸡肉表面；4.撒上碎花生或芝麻。", image: "https://images.unsplash.com/photo-1562967914-608f134c9a2e?w=500" },
+    { name: "法式蜗牛", type: "煎烤", cuisine: "西餐", calories: 350, protein: 22, fat: 28, carbs: 5, tags: ["西餐", "高端", "独家"], recipe: "1.制作欧芹大蒜黄油；2.将黄油填入蜗牛壳中；3.放入蜗牛并入炉烘烤；4.配以法棍面包蘸汁。", image: "https://images.unsplash.com/photo-1563245394-12bc657e750a?w=500" },
+    { name: "泰式冬阴功汤", type: "汤品", cuisine: "泰餐", calories: 240, protein: 18, fat: 12, carbs: 18, tags: ["酸辣", "汤品", "泰餐"], recipe: "1.香茅、柠檬叶煮水；2.加入大虾、草菇调味；3.倒入椰浆、鱼露、青柠汁；4.加入鲜红椒煮沸即成。", image: "https://images.unsplash.com/photo-1548943487-a2e4e43b4853?w=500" }
+        
+    ];
+
+    function init() {
+        const localData = localStorage.getItem(STORAGE_KEY);
+        if (!localData || JSON.parse(localData).length === 0) {
+            console.log("正在初始化黄金数据包...");
+            foods = BIG_DATA;
+            saveToLocal();
+        } else {
+            foods = JSON.parse(localData);
+        }
+        renderTable(foods);
+    }
+
+    function saveToLocal() {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(foods));
+    }
+
+    function renderTable(dataList) {
+        const body = document.getElementById('tableBody');
+        body.innerHTML = '';
+        dataList.forEach((item, index) => {
+            const row = document.createElement('tr');
+            row.className = 'food-row';
+            row.id = `row-${index}`;
+            row.innerHTML = `
+                <td class="col-name">${item.name}</td>
+                <td class="col-type">${item.type} / ${item.cuisine}</td>
+                <td class="col-nutri">${item.calories}kcal | 蛋${item.protein} | 脂${item.fat} | 碳${item.carbs}</td>
+                <td class="col-tags">${(item.tags || []).map(t => `<span class="tag-pill">${t}</span>`).join('')}</td>
+                <td>
+                    <div class="action-btns">
+                        <span class="btn-edit" onclick="enterEditMode(${index})">编辑</span>
+                    </div>
+                </td>
+            `;
+            body.appendChild(row);
+        });
+    }
+
+    window.enterEditMode = function(index) {
+        const row = document.getElementById(`row-${index}`);
+        const item = foods[index];
+        row.innerHTML = `
+            <td><input type="text" class="edit-input" value="${item.name}" id="edit-name-${index}"></td>
+            <td><input type="text" class="edit-input" value="${item.type}" id="edit-type-${index}"></td>
+            <td>
+                <input type="number" style="width:45px" value="${item.calories}" id="edit-cal-${index}">
+                <input type="number" style="width:35px" value="${item.protein}" id="edit-pro-${index}">
+            </td>
+            <td><input type="text" class="edit-input" value="${(item.tags || []).join(' ')}" id="edit-tags-${index}"></td>
+            <td>
+                <div class="action-btns" style="opacity:1">
+                    <i class="fa-regular fa-trash-can btn-delete" onclick="deleteFood(${index})"></i>
+                    <span class="btn-confirm" onclick="saveEdit(${index})">确定</span>
+                </div>
+            </td>
+        `;
+    };
+
+    window.saveEdit = function(index) {
+        foods[index].name = document.getElementById(`edit-name-${index}`).value;
+        foods[index].type = document.getElementById(`edit-type-${index}`).value;
+        foods[index].calories = document.getElementById(`edit-cal-${index}`).value;
+        foods[index].tags = document.getElementById(`edit-tags-${index}`).value.split(' ').filter(t => t);
+        saveToLocal();
+        renderTable(foods);
+    };
+
+    window.deleteFood = function(index) {
+        if(confirm('确定删除这道美味吗？')) {
+            foods.splice(index, 1);
+            saveToLocal();
+            renderTable(foods);
+        }
+    };
+
+    window.toggleModal = function(show) {
+        document.getElementById('addModal').style.display = show ? 'flex' : 'none';
+    };
+
+    window.saveNewFood = function() {
+        const newItem = {
+            name: document.getElementById('newName').value,
+            type: document.getElementById('newType').value,
+            cuisine: document.getElementById('newCuisine').value,
+            calories: document.getElementById('newCal').value || 0,
+            protein: document.getElementById('newPro').value || 0,
+            fat: document.getElementById('newFat').value || 0,
+            carbs: document.getElementById('newCarb').value || 0,
+            tags: document.getElementById('newTags').value.split(' ').filter(t => t),
+            image: document.getElementById('newImage').value,
+            recipe: document.getElementById('newRecipe').value
+        };
+        foods.push(newItem);
+        saveToLocal();
+        renderTable(foods);
+        toggleModal(false);
+    };
+
+    window.handleSearch = function() {
+        const val = document.getElementById('searchInput').value.toLowerCase();
+        const filtered = foods.filter(f => f.name.toLowerCase().includes(val) || (f.type && f.type.toLowerCase().includes(val)));
+        renderTable(filtered);
+    };
+
+    init();
+</script>
+</body>
+</html>
